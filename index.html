@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TempoVibe — Spotify Rhythm Sync</title>
+  <style>
+    :root {
+      --bg-color: #0f0f0f;
+      --panel-color: #1a1a1a;
+      --lcd-bg: #051205;
+      --text-green: #00ff41;
+      --text-red: #ff3131;
+      --dim-green: #004411;
+      --btn-off: #2a2a2a;
+      --border-color: #333333;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: #e0e0e0;
+      font-family: Consolas, Monaco, "Courier New", monospace;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+
+    .app-container {
+      width: 100%;
+      max-width: 540px;
+      background-color: #141414;
+      border: 2px solid var(--border-color);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .app-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .brand {
+      font-size: 1.1rem;
+      font-weight: bold;
+      letter-spacing: 1px;
+      color: var(--text-green);
+    }
+
+    .badge {
+      font-size: 0.7rem;
+      background: var(--dim-green);
+      color: var(--text-green);
+      padding: 2px 6px;
+      border: 1px solid var(--text-green);
+      vertical-align: middle;
+    }
+
+    .lcd-screen {
+      background-color: var(--lcd-bg);
+      border: 2px solid var(--border-color);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      box-shadow: inset 0 0 18px rgba(0, 255, 65, 0.08);
+    }
+
+    .lcd-line {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .lcd-track {
+      color: var(--text-green);
+      font-size: 1rem;
+      font-weight: bold;
+    }
+
+    .lcd-artist {
+      color: var(--text-green);
+      font-size: 0.85rem;
+    }
+
+    .lcd-playlist {
+      color: #009926;
+      font-size: 0.78rem;
+    }
+
+    .panel {
+      background-color: var(--panel-color);
+      border: 1px solid var(--border-color);
+      padding: 14px;
+    }
+
+    .cadence-readout {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 12px;
+    }
+
+    .metric {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .metric-right {
+      text-align: right;
+    }
+
+    .metric-title {
+      font-size: 0.72rem;
+      color: #888;
+    }
+
+    .metric-val {
+      font-size: 1.6rem;
+      font-weight: bold;
+      color: #fff;
+    }
+
+    .metric-val.accent {
+      color: var(--text-green);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 8px;
+      background: #0a0a0a;
+      border: 1px solid var(--border-color);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 20px;
+      height: 24px;
+      background: var(--text-green);
+      border: 1px solid #000;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 20px;
+      height: 24px;
+      background: var(--text-green);
+      border: 1px solid #000;
+      border-radius: 0;
+      cursor: pointer;
+    }
+
+    .slider-hints {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      color: #666;
+      margin-top: 6px;
+    }
+
+    .section-title {
+      font-size: 0.75rem;
+      color: #888;
+      margin-bottom: 10px;
+    }
+
+    .genre-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    @media (min-width: 440px) {
+      .genre-grid {
+        grid-template-columns: repeat(5, 1fr);
+      }
+    }
+
+    .btn {
+      font-family: inherit;
+      font-weight: bold;
+      border: 1px solid var(--border-color);
+      background-color: var(--btn-off);
+      color: #ccc;
+      cursor: pointer;
+      transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--text-green);
+      color: #fff;
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-auth {
+      padding: 6px 12px;
+      font-size: 0.75rem;
+      color: var(--text-green);
+      border-color: var(--text-green);
+      background: var(--dim-green);
+    }
+
+    .btn-auth.connected {
+      background: #1b2e1b;
+      color: #7dff9b;
+      border-color: #2e592e;
+    }
+
+    .btn-genre {
+      padding: 10px 4px;
+      font-size: 0.75rem;
+      color: #777;
+      text-align: center;
+    }
+
+    .btn-genre.active {
+      background-color: var(--dim-green);
+      color: var(--text-green);
+      border-color: var(--text-green);
+    }
+
+    .btn-sync {
+      width: 100%;
+      padding: 16px;
+      font-size: 1.05rem;
+      background-color: var(--dim-green);
+      color: var(--text-green);
+      border: 2px solid var(--text-green);
+      letter-spacing: 1px;
+    }
+
+    .btn-sync:hover:not(:disabled) {
+      background-color: var(--text-green);
+      color: #051205;
+    }
+
+    .controls-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .btn-ctrl {
+      padding: 12px;
+      font-size: 1.1rem;
+    }
+
+    .btn-like.liked {
+      background-color: var(--text-red);
+      color: #fff;
+      border-color: var(--text-red);
+    }
+
+    .btn-save {
+      width: 100%;
+      padding: 11px;
+      font-size: 0.78rem;
+    }
+
+    .btn-save:hover:not(:disabled) {
+      background-color: #3a3000;
+      border-color: #e6b800;
+      color: #ffd633;
+    }
+
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.74rem;
+      color: #777;
+      padding-top: 4px;
+      border-top: 1px solid #222;
+    }
+
+    .link-logout {
+      background: none;
+      border: none;
+      color: var(--text-red);
+      font-family: inherit;
+      font-size: 0.72rem;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="app-container">
+    <header class="app-header">
+      <div class="brand">TEMPOVIBE <span class="badge">WEB PKCE</span></div>
+      <button id="authBtn" class="btn btn-auth" type="button">CONNECT SPOTIFY</button>
+    </header>
+
+    <!-- LCD ДИСПЛЕЙ -->
+    <section class="lcd-screen" aria-live="polite">
+      <div id="trackLabel" class="lcd-line lcd-track">TRK: ---</div>
+      <div id="artistLabel" class="lcd-line lcd-artist">ART: ---</div>
+      <div id="playlistLabel" class="lcd-line lcd-playlist">PL: ---</div>
+    </section>
+
+    <!-- БЛОК КАДЕНСА И TARGET BPM -->
+    <section class="panel cadence-panel">
+      <div class="cadence-readout">
+        <div class="metric">
+          <span class="metric-title">CADENCE (RPM)</span>
+          <span id="rpmValue" class="metric-val">85</span>
+        </div>
+        <div class="metric metric-right">
+          <span class="metric-title">TARGET TEMPO</span>
+          <span id="bpmValue" class="metric-val accent">170 BPM</span>
+        </div>
+      </div>
+
+      <input
+        id="cadenceSlider"
+        type="range"
+        min="50"
+        max="220"
+        step="1"
+        value="85"
+        aria-label="Cadence RPM"
+      />
+      <div class="slider-hints">
+        <span>50 RPM</span>
+        <span>&lt;100 RPM = ×2 BPM</span>
+        <span>220 RPM</span>
+      </div>
+    </section>
+
+    <!-- МАТРИЦА ЖАНРОВ -->
+    <section class="panel">
+      <div class="section-title">GENRE MATRIX (MULTI-SELECT)</div>
+      <div id="genreGrid" class="genre-grid"></div>
+    </section>
+
+    <!-- КНОПКА ЗАПУСКА -->
+    <button id="syncBtn" class="btn btn-sync" type="button">
+      ⚡ SYNC / RES RHYTHM
+    </button>
+
+    <!-- УПРАВЛЕНИЕ ПЛЕЕРОМ -->
+    <section class="controls-row">
+      <button id="prevBtn" class="btn btn-ctrl" type="button" title="Previous">⏮</button>
+      <button id="playPauseBtn" class="btn btn-ctrl" type="button" title="Play / Pause">⏯</button>
+      <button id="nextBtn" class="btn btn-ctrl" type="button" title="Next">⏭</button>
+      <button id="likeBtn" class="btn btn-ctrl btn-like" type="button" title="Like Track">❤</button>
+    </section>
+
+    <button id="savePlBtn" class="btn btn-save" type="button">
+      ⭐ SAVE PLAYLIST TO LIBRARY
+    </button>
+
+    <!-- СТАТУС-БАР -->
+    <footer class="status-bar">
+      <span id="statusLabel">SYS: INITIALIZING...</span>
+      <button id="logoutBtn" class="link-logout hidden" type="button">LOGOUT</button>
+    </footer>
+  </main>
+
+  <script>
+    const CLIENT_ID = "77e03b014d0b447798d8ac2719b86140";
+    // Динамический чистый URL страницы (для GitHub Pages: https://yuri6170.github.io/TempoVibeSpoty/)
+    const REDIRECT_URI = window.location.origin + window.location.pathname;
+
+    const SCOPES = [
+      "user-read-playback-state",
+      "user-modify-playback-state",
+      "user-library-modify",
+      "user-library-read",
+      "playlist-modify-public",
+      "playlist-modify-private"
+    ].join(" ");
+
+    const GENRES = [
+      "Rock", "Metal", "Phonk", "Hardstyle", "Techno",
+      "Industrial", "D&B", "Electronic", "Synthwave", "Hip-Hop"
+    ];
+
+    let currentCadence = 85;
+    let lastTrackId = null;
+    let monitorTimer = null;
+    const genreStates = Object.fromEntries(GENRES.map((g) => [g, 0]));
+
+    // DOM-элементы
+    const authBtn = document.getElementById("authBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const cadenceSlider = document.getElementById("cadenceSlider");
+    const rpmValue = document.getElementById("rpmValue");
+    const bpmValue = document.getElementById("bpmValue");
+    const genreGrid = document.getElementById("genreGrid");
+    const syncBtn = document.getElementById("syncBtn");
+    const prevBtn = document.getElementById("prevBtn");
+    const playPauseBtn = document.getElementById("playPauseBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const likeBtn = document.getElementById("likeBtn");
+    const savePlBtn = document.getElementById("savePlBtn");
+    const trackLabel = document.getElementById("trackLabel");
+    const artistLabel = document.getElementById("artistLabel");
+    const playlistLabel = document.getElementById("playlistLabel");
+    const statusLabel = document.getElementById("statusLabel");
+
+    function updateStatus(msg) {
+      statusLabel.textContent = `SYS: ${msg}`;
+    }
+
+    function computeTargetBpm(cadence) {
+      const raw = cadence < 100 ? cadence * 2 : cadence;
+      return 5 * Math.round(raw / 5);
+    }
+
+    // --- PKCE АВТОРИЗАЦИЯ SPOTIFY ---
+    function generateRandomString(length) {
+      const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+      const array = new Uint8Array(length);
+      crypto.getRandomValues(array);
+      return Array.from(array, (x) => chars[x % chars.length]).join("");
+    }
+
+    async function sha256(plain) {
+      const encoder = new TextEncoder();
+      const data = encoder.encode(plain);
+      return crypto.subtle.digest("SHA-256", data);
+    }
+
+    function base64urlencode(buffer) {
+      return btoa(String.fromCharCode(...new Uint8Array(buffer)))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    }
+
+    async function startSpotifyLogin() {
+      const verifier = generateRandomString(64);
+      const hashed = await sha256(verifier);
+      const challenge = base64urlencode(hashed);
+
+      localStorage.setItem("tv_code_verifier", verifier);
+
+      const params = new URLSearchParams({
+        response_type: "code",
+        client_id: CLIENT_ID,
+        scope: SCOPES,
+        code_challenge_method: "S256",
+        code_challenge: challenge,
+        redirect_uri: REDIRECT_URI
+      });
+
+      window.location.href = `https://accounts.spotify.com/authorize?${params.toString()}`;
+    }
+
+    async function exchangeCodeForToken(code) {
+      const verifier = localStorage.getItem("tv_code_verifier");
+      if (!verifier) return false;
+
+      const body = new URLSearchParams({
+        client_id: CLIENT_ID,
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: REDIRECT_URI,
+        code_verifier: verifier
+      });
+
+      const res = await fetch("https://accounts.spotify.com/api/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body
+      });
+
+      if (!res.ok) return false;
+      const data = await res.json();
+      saveTokens(data);
+      localStorage.removeItem("tv_code_verifier");
+      return true;
+    }
+
+    async function refreshAccessToken() {
+      const refreshToken = localStorage.getItem("tv_refresh_token");
+      if (!refreshToken) return false;
+
+      const body = new URLSearchParams({
+        client_id: CLIENT_ID,
+        grant_type: "refresh_token",
+        refresh_token: refreshToken
+      });
+
+      const res = await fetch("https://accounts.spotify.com/api/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body
+      });
+
+      if (!res.ok) {
+        clearTokens();
+        return false;
+      }
+
+      const data = await res.json();
+      saveTokens(data);
+      return true;
+    }
+
+    function saveTokens(data) {
+      localStorage.setItem("tv_access_token", data.access_token);
+      if (data.refresh_token) {
+        localStorage.setItem("tv_refresh_token", data.refresh_token);
+      }
+      const expiresAt = Date.now() + (data.expires_in - 60) * 1000;
+      localStorage.setItem("tv_expires_at", String(expiresAt));
+    }
+
+    function clearTokens() {
+      localStorage.removeItem("tv_access_token");
+      localStorage.removeItem("tv_refresh_token");
+      localStorage.removeItem("tv_expires_at");
+    }
+
+    async function getValidToken() {
+      const token = localStorage.getItem("tv_access_token");
+      const expiresAt = Number(localStorage.getItem("tv_expires_at") || 0);
+      if (!token) return null;
+
+      if (Date.now() >= expiresAt) {
+        const refreshed = await refreshAccessToken();
+        return refreshed ? localStorage.getItem("tv_access_token") : null;
+      }
+      return token;
+    }
+
+    async function spotifyFetch(endpoint, options = {}) {
+      const token = await getValidToken();
+      if (!token) {
+        setAuthUi(false);
+        throw new Error("NOT_LOGGED_IN");
+      }
+
+      const res = await fetch(`https://api.spotify.com/v1${endpoint}`, {
+        ...options,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          ...(options.headers || {})
+        }
+      });
+
+      if (res.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) return spotifyFetch(endpoint, options);
+        setAuthUi(false);
+        throw new Error("TOKEN_EXPIRED");
+      }
+
+      if (res.status === 403) {
+        throw new Error("PREMIUM_REQUIRED");
+      }
+
+      if (res.status === 204) return null;
+      const text = await res.text();
+      return text ? JSON.parse(text) : null;
+    }
+
+    // --- УМНЫЙ ФИЛЬТР BPM ---
+    function isPlaylistStrictEnough(name, targetBpm) {
+      const lower = name.toLowerCase();
+      const stopWords = ["sleep", "meditation", "relax", "yoga", "study", "ambient", "podcast"];
+      if (stopWords.some((w) => lower.includes(w))) return false;
+
+      const nums = (name.match(/\d+/g) || [])
+        .map(Number)
+        .filter((n) => n >= 60 && n <= 250);
+
+      if (nums.length === 0) return false;
+      if (nums.length >= 2 && Math.max(...nums) - Math.min(...nums) > 4) return false;
+
+      return nums.some((n) => Math.abs(n - targetBpm) <= 4);
+    }
+
+    // --- ПОИСК И ВОСПРОИЗВЕДЕНИЕ ---
+    async function searchAndPlay() {
+      syncBtn.disabled = true;
+      syncBtn.textContent = "⏳ SEARCHING RHYTHM...";
+
+      try {
+        const targetBpm = computeTargetBpm(currentCadence);
+        const selectedGenres = Object.entries(genreStates)
+          .filter(([, active]) => active === 1)
+          .map(([g]) => g);
+
+        let queries = [];
+        if (selectedGenres.length === 0) {
+          const tags = ["workout", "training", "gym", "energy", "power", "cycling"]
+            .sort(() => 0.5 - Math.random())
+            .slice(0, 3);
+          queries = tags.map((t) => `${targetBpm} BPM ${t}`);
+        } else {
+          queries = selectedGenres.map((g) => `${targetBpm} BPM ${g.toLowerCase()}`);
+        }
+
+        const strictPool = [];
+        const fallbackPool = [];
+        const seenIds = new Set();
+
+        for (const q of queries) {
+          for (const offsetPage of [0, 10]) {
+            try {
+              const offset = Math.floor(Math.random() * 5) + offsetPage;
+              const url = `/search?q=${encodeURIComponent(q)}&type=playlist&limit=10&offset=${offset}`;
+              const data = await spotifyFetch(url);
+              const items = data?.playlists?.items || [];
+
+              for (const pl of items) {
+                if (!pl || !pl.id || !pl.name || seenIds.has(pl.id)) continue;
+                seenIds.add(pl.id);
+                fallbackPool.push(pl);
+                if (isPlaylistStrictEnough(pl.name, targetBpm)) {
+                  strictPool.push(pl);
+                }
+              }
+            } catch (err) {
+              if (err.message === "NOT_LOGGED_IN" || err.message === "TOKEN_EXPIRED") throw err;
+            }
+          }
+        }
+
+        const pool = strictPool.length > 0 ? strictPool : fallbackPool;
+        if (pool.length === 0) {
+          updateStatus("ERR: NO PLAYLISTS FOUND");
+          return;
+        }
+
+        const chosen = pool[Math.floor(Math.random() * pool.length)];
+        const devData = await spotifyFetch("/me/player/devices");
+        const devices = devData?.devices || [];
+
+        if (devices.length === 0) {
+          updateStatus("ERR: OPEN SPOTIFY APP FIRST");
+          return;
+        }
+
+        const activeDev = devices.find((d) => d.is_active) || devices[0];
+        const totalTracks = chosen.tracks?.total || 20;
+        const startPos = totalTracks > 0 ? Math.floor(Math.random() * Math.min(totalTracks, 100)) : 0;
+
+        try {
+          await spotifyFetch(`/me/player/shuffle?state=true&device_id=${activeDev.id}`, { method: "PUT" });
+        } catch (_) {}
+
+        await spotifyFetch(`/me/player/play?device_id=${activeDev.id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            context_uri: chosen.uri,
+            offset: { position: startPos }
+          })
+        });
+
+        const modeTag = strictPool.length > 0 ? "SYNC" : "SOFT SYNC";
+        updateStatus(`${modeTag}: ${chosen.name.slice(0, 22)}`);
+        setTimeout(pollPlayback, 1000);
+      } catch (err) {
+        if (err.message === "NOT_LOGGED_IN" || err.message === "TOKEN_EXPIRED") {
+          updateStatus("ERR: CLICK CONNECT SPOTIFY");
+        } else if (err.message === "PREMIUM_REQUIRED") {
+          updateStatus("ERR: SPOTIFY PREMIUM REQUIRED");
+        } else {
+          updateStatus("ERR: PLAYBACK FAILED");
+        }
+      } finally {
+        syncBtn.disabled = false;
+        syncBtn.textContent = "⚡ SYNC / RES RHYTHM";
+      }
+    }
+
+    // --- МОНИТОРИНГ И УПРАВЛЕНИЕ ПЛЕЕРОМ ---
+    async function pollPlayback() {
+      try {
+        const current = await spotifyFetch("/me/player");
+        if (!current || !current.item) return;
+
+        const item = current.item;
+        if (item.id !== lastTrackId) {
+          lastTrackId = item.id;
+          trackLabel.textContent = `TRK: ${item.name}`;
+          artistLabel.textContent = `ART: ${item.artists.map((a) => a.name).join(", ")}`;
+
+          const saved = await spotifyFetch(`/me/tracks/contains?ids=${item.id}`);
+          likeBtn.classList.toggle("liked", Boolean(saved?.[0]));
+
+          if (current.context?.type === "playlist") {
+            const plId = current.context.uri.split(":").pop();
+            const plInfo = await spotifyFetch(`/playlists/${plId}?fields=name`);
+            if (plInfo?.name) {
+              playlistLabel.textContent = `PL: ${plInfo.name}`;
+            }
+          } else {
+            playlistLabel.textContent = "PL: ---";
+          }
+        }
+      } catch (_) {}
+    }
+
+    async function togglePause() {
+      try {
+        const current = await spotifyFetch("/me/player");
+        if (current?.is_playing) {
+          await spotifyFetch("/me/player/pause", { method: "PUT" });
+          updateStatus("PAUSED");
+        } else {
+          await spotifyFetch("/me/player/play", { method: "PUT" });
+          updateStatus("PLAYING");
+        }
+      } catch (err) {
+        updateStatus(err.message === "PREMIUM_REQUIRED" ? "ERR: PREMIUM REQUIRED" : "ERR: NO ACTIVE DEVICE");
+      }
+    }
+
+    async function likeCurrentTrack() {
+      if (!lastTrackId) return;
+      try {
+        await spotifyFetch(`/me/tracks?ids=${lastTrackId}`, { method: "PUT" });
+        likeBtn.classList.add("liked");
+        updateStatus("ADDED TO LIKED TRACKS");
+      } catch (_) {
+        updateStatus("ERR: LIKE FAILED");
+      }
+    }
+
+    async function saveCurrentPlaylist() {
+      try {
+        const current = await spotifyFetch("/me/player");
+        if (current?.context?.type === "playlist") {
+          const plId = current.context.uri.split(":").pop();
+          await spotifyFetch(`/playlists/${plId}/followers`, { method: "PUT" });
+          updateStatus("PLAYLIST SAVED TO LIBRARY");
+        } else {
+          updateStatus("ERR: NO ACTIVE PLAYLIST");
+        }
+      } catch (_) {
+        updateStatus("ERR: SAVE FAILED");
+      }
+    }
+
+    // --- ИНИЦИАЛИЗАЦИЯ UI ---
+    function setAuthUi(isConnected) {
+      if (isConnected) {
+        authBtn.textContent = "SPOTIFY ONLINE";
+        authBtn.classList.add("connected");
+        logoutBtn.classList.remove("hidden");
+      } else {
+        authBtn.textContent = "CONNECT SPOTIFY";
+        authBtn.classList.remove("connected");
+        logoutBtn.classList.add("hidden");
+      }
+    }
+
+    function buildGenreButtons() {
+      GENRES.forEach((genre) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-genre";
+        btn.textContent = genre.toUpperCase();
+        btn.addEventListener("click", () => {
+          genreStates[genre] = genreStates[genre] === 1 ? 0 : 1;
+          btn.classList.toggle("active", genreStates[genre] === 1);
+        });
+        genreGrid.appendChild(btn);
+      });
+    }
+
+    cadenceSlider.addEventListener("input", () => {
+      currentCadence = Number(cadenceSlider.value);
+      rpmValue.textContent = String(currentCadence);
+      bpmValue.textContent = `${computeTargetBpm(currentCadence)} BPM`;
+    });
+
+    authBtn.addEventListener("click", startSpotifyLogin);
+    logoutBtn.addEventListener("click", () => {
+      clearTokens();
+      setAuthUi(false);
+      updateStatus("LOGGED OUT");
+    });
+
+    syncBtn.addEventListener("click", searchAndPlay);
+    playPauseBtn.addEventListener("click", togglePause);
+    prevBtn.addEventListener("click", () => spotifyFetch("/me/player/previous", { method: "POST" }).catch(() => {}));
+    nextBtn.addEventListener("click", () => spotifyFetch("/me/player/next", { method: "POST" }).catch(() => {}));
+    likeBtn.addEventListener("click", likeCurrentTrack);
+    savePlBtn.addEventListener("click", saveCurrentPlaylist);
+
+    (async function init() {
+      buildGenreButtons();
+      const urlParams = new URLSearchParams(window.location.search);
+      const code = urlParams.get("code");
+
+      if (code) {
+        updateStatus("AUTHORIZING PKCE...");
+        const ok = await exchangeCodeForToken(code);
+        window.history.replaceState({}, document.title, REDIRECT_URI);
+        if (ok) {
+          setAuthUi(true);
+          updateStatus("READY | TEMPO VIBE ONLINE");
+          pollPlayback();
+          monitorTimer = setInterval(pollPlayback, 5000);
+          return;
+        } else {
+          updateStatus("ERR: PKCE AUTH FAILED");
+        }
+      }
+
+      const token = await getValidToken();
+      if (token) {
+        setAuthUi(true);
+        updateStatus("READY | TEMPO VIBE ONLINE");
+        pollPlayback();
+        monitorTimer = setInterval(pollPlayback, 5000);
+      } else {
+        setAuthUi(false);
+        updateStatus("CLICK 'CONNECT SPOTIFY' TO START");
+      }
+    })();
+  </script>
+</body>
+</html>
