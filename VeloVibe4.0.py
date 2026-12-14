@@ -40,7 +40,7 @@ TEXT_GREEN, TEXT_RED, DIM_GREEN, BTN_OFF = "#00FF41", "#FF3131", "#004411", "#2A
 class VeloVibeApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("VeloVibe 4.2 - AI Rhythm Edition")
+        self.title("VeloVibe 4.3 - Hybrid Strict (±4 BPM) + AI Rhythm")
         self.geometry("620x880")
         self.resizable(True, True)
         self.configure(fg_color=BG_COLOR)
@@ -58,6 +58,7 @@ class VeloVibeApp(ctk.CTk):
 
         self.current_cadence = 85
         self.last_track_id = None
+        self.audio_features_allowed = True  # Автоматически отключится, если Spotify вернёт 403
 
         # ОРИГИНАЛЬНЫЕ ЖАНРЫ
         self.genre_states = {
@@ -72,6 +73,10 @@ class VeloVibeApp(ctk.CTk):
         self.setup_ui()
         self.after(200, self.delayed_startup)
 
+    def get_target_bpm(self):
+        raw_bpm = self.current_cadence * 2 if self.current_cadence < 100 else self.current_cadence
+        return 5 * round(raw_bpm / 5)
+
     def load_ml_model(self):
         for path in [MODEL_FILE, resource_path(MODEL_FILE)]:
             if os.path.exists(path):
@@ -82,7 +87,6 @@ class VeloVibeApp(ctk.CTk):
         return None
 
     def build_feature_string(self, target_bpm, genres, playlist_name):
-        # Формат признаков совпадает с trainer_ui.py
         genre_part = " ".join(f"GENRE_{g.lower()}" for g in genres) if genres else "GENRE_any"
         return f"TARGET_{target_bpm} {genre_part} | {playlist_name}"
 
@@ -91,7 +95,6 @@ class VeloVibeApp(ctk.CTk):
         self.start_monitoring_thread()
 
     def setup_ui(self):
-        # ГЛАВНЫЙ КОНТЕЙНЕР
         self.main_container = ctk.CTkFrame(self, fg_color="transparent")
         self.main_container.pack(fill="both", expand=True, padx=20, pady=20)
 
@@ -144,12 +147,18 @@ class VeloVibeApp(ctk.CTk):
         )
         self.cadence_display.pack(pady=(10, 0))
 
+        self.target_bpm_label = ctk.CTkLabel(
+            self.tempo_frame, text=f"TARGET: {self.get_target_bpm()} BPM (±4)",
+            font=ctk.CTkFont(family="Courier", size=12, weight="bold"), text_color=TEXT_GREEN
+        )
+        self.target_bpm_label.pack(pady=(0, 4))
+
         self.slider = ctk.CTkSlider(
             self.tempo_frame, from_=60, to=250, number_of_steps=190, command=self.slider_event,
             button_color="#777", progress_color=TEXT_GREEN
         )
         self.slider.set(self.current_cadence)
-        self.slider.pack(padx=30, fill="x", pady=15)
+        self.slider.pack(padx=30, fill="x", pady=12)
 
         # Кнопка СИНТЕЗ / РЕЗЕТ
         self.play_btn = ctk.CTkButton(
@@ -207,20 +216,52 @@ class VeloVibeApp(ctk.CTk):
                 scope="user-read-playback-state user-modify-playback-state user-library-modify playlist-modify-public playlist-modify-private user-library-read"
             ))
             self.sp.me()
-            ai_tag = "AI MODEL: ON" if self.ml_model is not None else "AI MODEL: OFF (FALLBACK)"
+            ai_tag = "HYBRID AI: ON" if self.ml_model is not None else "STRICT MODE"
             self.update_status(f"READY | {ai_tag} | F11")
         except Exception:
             self.sp = None
             self.update_status("ERR: AUTH FAIL - CHECK .ENV OR NETWORK")
 
     def is_playlist_strict_enough(self, name, target_bpm):
-        # Резервный фильтр на случай, если файл tempo_model.pkl не найден
+        # 1. Жёсткий отсев стоп-слов
+        name_lower = name.lower()
+        stop_words = ["sleep", "meditation", "relax", "yoga", "study", "ambient", "podcast", "slowed"]
+        if any(w in name_lower for w in stop_words):
+            return False
+
+        # 2. Берем ТОЛЬКО числа в диапазоне реального BPM (60-250), игнорируя годы (2026) и Vol. 2
         nums = [int(s) for s in re.findall(r'\d+', name) if 60 <= int(s) <= 250]
+
+        # Обязательно должна быть явная цифра BPM в названии
         if not nums:
             return False
+
+        # Запрещаем солянки с широким разбросом (например, 150-190 BPM)
         if len(nums) >= 2 and max(nums) - min(nums) > 4:
             return False
+
+        # Хотя бы одно число должно попадать в target_bpm ± 4
         return any(abs(n - target_bpm) <= 4 for n in nums)
+
+    def check_track_real_tempo(self, track_id, target_bpm):
+        if not self.audio_features_allowed:
+            return None
+        try:
+            feats = self.sp.audio_features([track_id])
+            if feats and feats[0] and feats[0].get("tempo"):
+                real_bpm = round(feats[0]["tempo"])
+                diffs = [
+                    abs(real_bpm - target_bpm),
+                    abs(real_bpm * 2 - target_bpm),
+                    abs(real_bpm / 2 - target_bpm)
+                ]
+                return real_bpm, min(diffs) <= 4
+        except spotipy.SpotifyException as e:
+            if e.http_status == 403:
+                self.audio_features_allowed = False
+        except Exception:
+            pass
+        return None
 
     def monitor_playback(self):
         while True:
@@ -230,6 +271,19 @@ class VeloVibeApp(ctk.CTk):
                     if current and current.get('item'):
                         track_id = current['item']['id']
                         if track_id != self.last_track_id:
+                            self.last_track_id = track_id
+                            target_bpm = self.get_target_bpm()
+
+                            # Проверяем реальный темп трека (±4 BPM), если Spotify разрешает audio_features
+                            tempo_check = self.check_track_real_tempo(track_id, target_bpm)
+                            if tempo_check is not None:
+                                real_bpm, is_ok = tempo_check
+                                if not is_ok and current.get('is_playing'):
+                                    self.update_status(f"SKIP {real_bpm} BPM (NEED {target_bpm})")
+                                    self.sp.next_track()
+                                    time.sleep(2)
+                                    continue
+
                             is_liked = self.sp.current_user_saved_tracks_contains([track_id])[0]
                             pl_name = None
                             ctx = current.get('context')
@@ -237,19 +291,20 @@ class VeloVibeApp(ctk.CTk):
                                 info = self.sp.playlist(ctx['uri'].split(':')[-1], fields="name")
                                 pl_name = info.get('name')
 
-                            self.last_track_id = track_id
+                            real_bpm_val = tempo_check[0] if tempo_check else None
                             self.after(
                                 0,
-                                lambda c=current, l=is_liked, pn=pl_name: self.update_ui_info(c, l, pn)
+                                lambda c=current, l=is_liked, pn=pl_name, rb=real_bpm_val: self.update_ui_info(c, l, pn, rb)
                             )
                 except Exception:
                     pass
-            time.sleep(5)
+            time.sleep(4)
 
-    def update_ui_info(self, current, is_liked, pl_name):
+    def update_ui_info(self, current, is_liked, pl_name, real_bpm=None):
         track = current['item']['name']
         artist = current['item']['artists'][0]['name']
-        self.track_label.configure(text=f"TRK: {track[:35]}")
+        bpm_suffix = f" [{real_bpm} BPM]" if real_bpm else ""
+        self.track_label.configure(text=f"TRK: {track[:32]}{bpm_suffix}")
         self.artist_label.configure(text=f"ART: {artist[:40]}")
         self.like_btn.configure(fg_color=TEXT_RED if is_liked else BTN_OFF, text_color="white" if is_liked else "#666")
         if pl_name:
@@ -262,17 +317,17 @@ class VeloVibeApp(ctk.CTk):
             return
 
         try:
-            raw_bpm = self.current_cadence * 2 if self.current_cadence < 100 else self.current_cadence
-            target_bpm = 5 * round(raw_bpm / 5)
-
+            target_bpm = self.get_target_bpm()
             includes = [g for g, s in self.genre_states.items() if s == 1]
+
             if not includes:
-                tags = random.sample(["workout", "training", "gym", "energy", "power", "cycling"], 3)
+                tags = random.sample(["workout", "running", "gym", "cycling", "power", "sprint"], 3)
                 queries = [f"{target_bpm} BPM {t}" for t in tags]
             else:
                 queries = [f"{target_bpm} BPM {g.lower()}" for g in includes]
 
-            raw_candidates = []
+            # ЭТАП 1: Жёсткий математический отсев по цифрам BPM (±4)
+            strict_candidates = []
             seen_ids = set()
 
             for q in queries:
@@ -281,32 +336,33 @@ class VeloVibeApp(ctk.CTk):
                         res = self.sp.search(q=q, type='playlist', limit=10, offset=random.randint(0, 5) + offset_page)
                         items = res.get('playlists', {}).get('items', [])
                         for pl in items:
-                            if pl and pl.get('id') and pl.get('name') and pl['id'] not in seen_ids:
-                                seen_ids.add(pl['id'])
-                                raw_candidates.append(pl)
+                            if not pl or not pl.get('id') or not pl.get('name') or pl['id'] in seen_ids:
+                                continue
+                            seen_ids.add(pl['id'])
+                            if self.is_playlist_strict_enough(pl['name'], target_bpm):
+                                strict_candidates.append(pl)
                     except spotipy.SpotifyException:
                         pass
 
-            # Отбор плейлистов через обученную ML-модель (tempo_model.pkl)
+            # ЭТАП 2: Ранжирование прошедших кандидатов через ML-модель (tempo_model.pkl)
             pool = []
-            mode_label = "SYNC"
+            mode_label = "STRICT SYNC"
 
-            if self.ml_model is not None and raw_candidates:
-                features = [self.build_feature_string(target_bpm, includes, pl['name']) for pl in raw_candidates]
+            if self.ml_model is not None and strict_candidates:
+                features = [self.build_feature_string(target_bpm, includes, pl['name']) for pl in strict_candidates]
                 try:
                     probs = self.ml_model.predict_proba(features)[:, 1]
-                    scored = [(pl, prob) for pl, prob in zip(raw_candidates, probs) if prob >= 0.55]
+                    scored = [(pl, prob) for pl, prob in zip(strict_candidates, probs) if prob >= 0.5]
                     if scored:
                         scored.sort(key=lambda item: item[1], reverse=True)
-                        pool = [pl for pl, _ in scored[:6]]
-                        mode_label = "AI SYNC"
+                        pool = [pl for pl, _ in scored[:5]]
+                        mode_label = "AI+STRICT"
                 except Exception:
                     pool = []
 
-            # Запасной фильтр, если модель не загружена или не дала совпадений
             if not pool:
-                pool = [pl for pl in raw_candidates if self.is_playlist_strict_enough(pl['name'], target_bpm)]
-                mode_label = "SYNC"
+                pool = strict_candidates
+                mode_label = "STRICT SYNC"
 
             if pool:
                 sel = random.choice(pool)
@@ -341,7 +397,7 @@ class VeloVibeApp(ctk.CTk):
                 else:
                     self.update_status("ERR: NO DEVICE FOUND")
             else:
-                self.update_status("NO MATCH FOUND")
+                self.update_status(f"NO {target_bpm} BPM MATCH FOUND")
         except Exception:
             self.update_status("ERR: SEARCH FAILED")
         finally:
@@ -356,6 +412,7 @@ class VeloVibeApp(ctk.CTk):
     def slider_event(self, value):
         self.current_cadence = int(value)
         self.cadence_display.configure(text=f"{self.current_cadence} RPM")
+        self.target_bpm_label.configure(text=f"TARGET: {self.get_target_bpm()} BPM (±4)")
 
     def update_status(self, text):
         self.after(0, lambda: self.status_label.configure(text=f"SYS: {text.upper()}"))
